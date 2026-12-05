@@ -105,3 +105,20 @@ test('timeline layout has daylight bands when the airport has a location', () =>
   assert.ok(layout.sun.edges.some(e => e.kind === 'sunrise'));
   assert.equal(timelineLayout(groupForecasts([row('KPDX', 12, 0)], 'nbh'), 'nbh', NOW_OUTSIDE).sun, null);
 });
+
+test('good weather leaves the airport row empty but keeps the time axis', () => {
+  const forecast = (icao, hour, in_soup) => ({
+    time: `2026-11-25T${hour}:00:00Z`,
+    airport: { icao, name: icao, distance: icao === 'KAAA' ? 0 : 10 },
+    weather: { ceiling: in_soup ? 800 : null, lowest_cloud_base: null, unlimited: !in_soup },
+    approaches: [{ id: 'R10', name: 'RNAV (GPS) RWY 10', chart: null, faf: { msl: 2000, agl: 1900 }, in_soup }],
+  });
+  const groups = groupForecasts([
+    forecast('KAAA', '00', false), forecast('KAAA', '01', false),
+    forecast('KBBB', '00', false), forecast('KBBB', '01', true),
+  ], 'nbh');
+  const layout = timelineLayout(groups, 'nbh', 0);
+  assert.deepEqual(layout.rows.map(row => [row.airport.icao, row.bars.length]), [['KAAA', 0], ['KBBB', 1]]);
+  assert.equal(layout.rows[1].bars[0].left, 50);
+  assert.equal(layout.end - layout.start, 2 * 3600000);
+});
