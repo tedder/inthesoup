@@ -12,7 +12,7 @@ export default function Home() {
   const [minCeiling, setMinCeiling] = useState('0')
   const [startHour, setStartHour] = useState('0')
   const [endHour, setEndHour] = useState('23')
-  const [showAll, setShowAll] = useState(false)
+  const [showAll, setShowAll] = useState(true)
   const [resultShowAll, setResultShowAll] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [localTime, setLocalTime] = useState(true)
@@ -132,7 +132,7 @@ export default function Home() {
     if (search.minCeiling !== '0') pageParams.set('ceiling', search.minCeiling)
     if (search.startHour !== '0') pageParams.set('start', search.startHour)
     if (search.endHour !== '23') pageParams.set('end', search.endHour)
-    if (search.showAll) pageParams.set('all', '1')
+    if (!search.showAll) pageParams.set('all', '0')
     try { window.history.replaceState(null, '', `?${pageParams.toString()}`) } catch (_) {}
 
     try { localStorage.setItem('lastSearch', JSON.stringify({ airport: search.airport, radius: search.radius, forecast: search.forecast })) } catch (_) {}
@@ -168,7 +168,7 @@ export default function Home() {
       minCeiling: whole(query.get('ceiling'), '0', 100000),
       startHour: whole(query.get('start'), '0', 23),
       endHour: whole(query.get('end'), '23', 23),
-      showAll: query.get('all') === '1',
+      showAll: query.get('all') !== '0',
     }
     setAirport(search.airport)
     setRadius(search.radius)
@@ -177,7 +177,7 @@ export default function Home() {
     setStartHour(search.startHour)
     setEndHour(search.endHour)
     setShowAll(search.showAll)
-    if (search.minCeiling !== '0' || search.startHour !== '0' || search.endHour !== '23' || search.showAll) setShowAdvanced(true)
+    if (search.minCeiling !== '0' || search.startHour !== '0' || search.endHour !== '23' || !search.showAll) setShowAdvanced(true)
     runSearch(search)
     return true
   }, [runSearch])
