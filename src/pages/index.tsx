@@ -12,6 +12,8 @@ export default function Home() {
   const [minCeiling, setMinCeiling] = useState('0')
   const [startHour, setStartHour] = useState('0')
   const [endHour, setEndHour] = useState('23')
+  const [showAll, setShowAll] = useState(false)
+  const [resultShowAll, setResultShowAll] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [localTime, setLocalTime] = useState(true)
   // "Use my location": once pressed, the page looks up the nearest airport on each visit
@@ -97,7 +99,7 @@ export default function Home() {
     return () => media.removeEventListener('change', applyTheme)
   }, [darkMode, themeReady])
 
-  type Search = { airport: string; radius: string; forecast: string; minCeiling: string; startHour: string; endHour: string }
+  type Search = { airport: string; radius: string; forecast: string; minCeiling: string; startHour: string; endHour: string; showAll: boolean }
 
   // Run a search and mirror it into the page URL (?airport=KPDX&radius=50&...) so it can be
   // bookmarked and reloaded. Only non-default advanced values are written.
@@ -124,10 +126,13 @@ export default function Home() {
       params.set('endHour', String(parsedEndHour))
     }
 
+    if (search.showAll) params.set('all', '1')
+
     const pageParams = new URLSearchParams({ airport: search.airport, radius: search.radius, forecast: search.forecast })
     if (search.minCeiling !== '0') pageParams.set('ceiling', search.minCeiling)
     if (search.startHour !== '0') pageParams.set('start', search.startHour)
     if (search.endHour !== '23') pageParams.set('end', search.endHour)
+    if (search.showAll) pageParams.set('all', '1')
     try { window.history.replaceState(null, '', `?${pageParams.toString()}`) } catch (_) {}
 
     try { localStorage.setItem('lastSearch', JSON.stringify({ airport: search.airport, radius: search.radius, forecast: search.forecast })) } catch (_) {}
@@ -144,6 +149,7 @@ export default function Home() {
 
         setForecasts(data)
         setResultSource(search.forecast)
+        setResultShowAll(search.showAll)
         setLoading(false)
       })
   }, [])
@@ -162,6 +168,7 @@ export default function Home() {
       minCeiling: whole(query.get('ceiling'), '0', 100000),
       startHour: whole(query.get('start'), '0', 23),
       endHour: whole(query.get('end'), '23', 23),
+      showAll: query.get('all') === '1',
     }
     setAirport(search.airport)
     setRadius(search.radius)
@@ -169,7 +176,8 @@ export default function Home() {
     setMinCeiling(search.minCeiling)
     setStartHour(search.startHour)
     setEndHour(search.endHour)
-    if (search.minCeiling !== '0' || search.startHour !== '0' || search.endHour !== '23') setShowAdvanced(true)
+    setShowAll(search.showAll)
+    if (search.minCeiling !== '0' || search.startHour !== '0' || search.endHour !== '23' || search.showAll) setShowAdvanced(true)
     runSearch(search)
     return true
   }, [runSearch])
@@ -198,7 +206,7 @@ export default function Home() {
   const handleSubmit = (e: any) => {
     e.preventDefault()
     if (loading) return
-    runSearch({ airport, radius, forecast, minCeiling, startHour, endHour })
+    runSearch({ airport, radius, forecast, minCeiling, startHour, endHour, showAll })
   }
 
   return (
@@ -437,6 +445,20 @@ export default function Home() {
                         />
                       </div>
                     </div>
+
+                    <label className="flex items-start gap-2 md:col-span-2 text-sm text-slate-700 dark:text-slate-300">
+                      <input
+                        type="checkbox"
+                        name="show_all"
+                        className="mt-0.5 h-4 w-4 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
+                        checked={showAll}
+                        onChange={(e) => setShowAll(e.target.checked)}
+                      />
+                      <span>
+                        <span className="font-medium">Show all airports with approaches</span>
+                        <span className="block text-xs text-slate-500 dark:text-slate-400">Includes good weather. Approaches that are not in the soup are shown in gray.</span>
+                      </span>
+                    </label>
                   </div>
                 </div>
               )}
@@ -484,7 +506,7 @@ export default function Home() {
 
             {!loading && forecasts && forecasts.length > 0 && (
               <div className="animate-fade-in">
-                <Timeline groups={airportGroups} source={resultSource} localTime={localTime} />
+                <Timeline groups={airportGroups} source={resultSource} localTime={localTime} showAll={resultShowAll} />
                 <div className="flex items-center justify-between mb-4">
                   <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
                     {airportGroups.length} {airportGroups.length === 1 ? 'airport' : 'airports'} found

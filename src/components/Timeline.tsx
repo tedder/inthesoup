@@ -1,6 +1,7 @@
-import { AirportGroup, timelineLayout, formatTick, formatPeriod } from '../lib/forecastGroups';
+import { AirportGroup, timelineLayout, formatTick, formatPeriod, formatCeiling } from '../lib/forecastGroups';
 
-function ceilingColor(ceiling: number | null) {
+function ceilingColor(ceiling: number | null, unlimited: boolean) {
+  if (unlimited) return 'bg-emerald-500';
   if (ceiling == null) return 'bg-slate-400 dark:bg-slate-500';
   if (ceiling < 500) return 'bg-red-500';
   if (ceiling < 1000) return 'bg-amber-500';
@@ -8,7 +9,7 @@ function ceilingColor(ceiling: number | null) {
 }
 
 /** Gantt-style overview: one row per airport, bars where IMC approaches are forecast. Rows link to each airport's table. */
-export default function Timeline({ groups, source, localTime }: { groups: AirportGroup[]; source: string; localTime: boolean }) {
+export default function Timeline({ groups, source, localTime, showAll }: { groups: AirportGroup[]; source: string; localTime: boolean; showAll: boolean }) {
   const layout = timelineLayout(groups, source, Date.now(), localTime ? -new Date().getTimezoneOffset() : 0);
   if (!layout) return null;
 
@@ -16,7 +17,7 @@ export default function Timeline({ groups, source, localTime }: { groups: Airpor
     <nav id="timeline" aria-label="Approach timeline" className="card mb-6 p-4 sm:p-6 scroll-mt-8">
       <div className="flex items-baseline justify-between gap-4 mb-3">
         <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Approach timeline</h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">Bar color is the ceiling; lighter background is daytime. Select an airport to jump to it.</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{showAll ? 'Bars are all weather, colored by ceiling' : 'Bar color is the ceiling'}; lighter background is daytime. Select an airport to jump to it.</p>
       </div>
       <div className="flex text-xs text-slate-500 dark:text-slate-400">
         <div className="w-24 sm:w-32 shrink-0" />
@@ -55,10 +56,10 @@ export default function Timeline({ groups, source, localTime }: { groups: Airpor
                 ))}
                 {bars.map(({ left, width, period }) => {
                   const label = formatPeriod(period.start, period.end, localTime);
-                  const ceiling = period.ceiling == null ? 'ceiling N/A' : `ceiling ${period.ceiling.toLocaleString()} ft`;
+                  const ceiling = period.unlimited ? 'no ceiling' : `ceiling ${formatCeiling(period)}`;
                   return (
                     <span key={period.start} aria-label={`${airport.icao} ${label.date} ${label.time}, ${ceiling}`}
-                      className={`group/bar absolute inset-y-0.5 rounded-sm ${ceilingColor(period.ceiling)}`}
+                      className={`group/bar absolute inset-y-0.5 rounded-sm ${ceilingColor(period.ceiling, period.unlimited)}`}
                       style={{ left: `${left}%`, width: `max(${width}%, 3px)` }}>
                       <span role="tooltip" className="pointer-events-none invisible group-hover/bar:visible absolute bottom-full left-1/2 z-20 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-slate-900 px-2 py-1 text-xs font-medium text-white shadow-lg dark:bg-slate-100 dark:text-slate-900">
                         {ceiling}<span className="font-normal opacity-75"> · {label.time}</span>

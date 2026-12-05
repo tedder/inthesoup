@@ -1,5 +1,5 @@
 import { Fragment } from "react";
-import { AirportGroup, formatPeriod, formatCloudBases, formatGapDuration } from "../lib/forecastGroups";
+import { AirportGroup, formatPeriod, formatCloudBases, formatGapDuration, formatCeiling } from "../lib/forecastGroups";
 
 const colorMap: Record<string, string> = {
   'ILS': 'bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 ring-blue-200 dark:ring-blue-800',
@@ -19,12 +19,16 @@ function ApproachBadge(props: any) {
   // split by space and dash
   const type = approachName.split(/[\s-\/]/)[0];
 
-  const colorClass = colorMap[type] ?? 'bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-300 ring-slate-200 dark:ring-slate-600';
+  // With "show all airports", approaches whose FAF is below the ceiling are shown muted.
+  const clear = approach.in_soup === false;
+  const colorClass = clear
+    ? 'bg-transparent text-slate-500 dark:text-slate-400 ring-slate-300 dark:ring-slate-600'
+    : colorMap[type] ?? 'bg-slate-50 dark:bg-slate-700 text-slate-700 dark:text-slate-300 ring-slate-200 dark:ring-slate-600';
 
   const badge = (
     <span
       className={`inline-flex items-center rounded-full ${colorClass} px-3 py-1 text-xs font-medium ring-1 ring-inset transition-all duration-200 hover:shadow-sm cursor-help`}
-      title={`FAF MSL: ${approach.faf.msl} ft, AGL: ${approach.faf.agl} ft`}
+      title={`FAF MSL: ${approach.faf.msl} ft, AGL: ${approach.faf.agl} ft${clear ? ' (ceiling not at or below FAF)' : ''}`}
     >
       {approachName}
     </span>
@@ -56,7 +60,7 @@ export default function Table({ groups, localTime, setLocalTime }: { groups: Air
           ))}
         </div>
       </div>
-      {groups.map(({ airport, periods }) => (
+      {groups.map(({ airport, periods, approaches }) => (
         <section key={airport.icao} aria-labelledby={`airport-${airport.icao}`} className="card overflow-hidden">
           <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6 border-b border-slate-200 dark:border-slate-700">
             <div>
@@ -68,6 +72,14 @@ export default function Table({ groups, localTime, setLocalTime }: { groups: Air
               <a href="#timeline" className="text-xs text-sky-600 dark:text-sky-400 hover:underline">↑ Timeline</a>
             </div>
           </div>
+          {!periods.length ? (
+            <div className="px-4 py-4 sm:px-6">
+              <p className="mb-2 text-sm text-slate-500 dark:text-slate-400">No weather from this source</p>
+              <div className="flex flex-wrap gap-1.5">
+                {approaches.map(approach => <ApproachBadge key={approach.id} approach={{ ...approach, in_soup: false }} />)}
+              </div>
+            </div>
+          ) : (
           <div className="overflow-x-auto">
             <table className="w-full table-fixed text-left text-sm">
               <caption className="sr-only">{airport.icao} approach weather, {localTime ? 'local' : 'Zulu'} time</caption>
@@ -109,8 +121,8 @@ export default function Table({ groups, localTime, setLocalTime }: { groups: Air
                       </td>
                       <td className="px-2 py-4 align-top" title={formatCloudBases(period.lowestCloudBases)}>
                         <div className="flex items-center gap-1.5">
-                          <span className={`hidden sm:block w-2 h-2 shrink-0 rounded-full ${period.ceiling == null ? 'bg-slate-400' : period.ceiling < 500 ? 'bg-red-500' : period.ceiling < 1000 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
-                          <span className="font-medium text-slate-700 dark:text-slate-300">{period.ceiling == null ? 'N/A' : period.ceiling.toLocaleString() + ' ft'}</span>
+                          <span className={`hidden sm:block w-2 h-2 shrink-0 rounded-full ${period.unlimited ? 'bg-emerald-500' : period.ceiling == null ? 'bg-slate-400' : period.ceiling < 500 ? 'bg-red-500' : period.ceiling < 1000 ? 'bg-amber-500' : 'bg-emerald-500'}`} />
+                          <span className="font-medium text-slate-700 dark:text-slate-300">{formatCeiling(period)}</span>
                         </div>
                       </td>
                       <td className="px-2 py-4 pr-4 sm:pr-6 align-top">
@@ -125,6 +137,7 @@ export default function Table({ groups, localTime, setLocalTime }: { groups: Air
               </tbody>
             </table>
           </div>
+          )}
         </section>
       ))}
     </div>
