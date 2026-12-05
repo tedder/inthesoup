@@ -11,6 +11,8 @@ const airports = [
   ['KNEAR', 'Near Field', 45.2, -122.0, 200],
   ['KLOW', 'Low Field', 45.1, -122.0, 0],
   ['KFAR', 'Far Field', 47.0, -122.0, 50],
+  // Has an approach but no weather in any source.
+  ['KMUTE', 'Mute Field', 46.0, -122.0, 20],
   // No approaches (not in the FAF table): never the nearest-airport answer.
   ['KNOAP', 'No Approach Field', 46.5, -122.0, 300],
 ];
@@ -22,6 +24,7 @@ const fafs = [
   ['KNEAR', 'R28', 'RNAV (GPS) RWY 28', 'near.pdf', 400], // AGL 200
   ['KLOW', 'R05', 'RNAV (GPS) RWY 5', 'low.pdf', 900], // AGL 900
   ['KFAR', 'R01', 'RNAV (GPS) RWY 1', 'far.pdf', 1500],
+  ['KMUTE', 'R18', 'RNAV (GPS) RWY 18', 'mute.pdf', 1500],
 ];
 
 const q = (s) => `'${s.replace(/'/g, "''")}'`;

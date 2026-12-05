@@ -5,12 +5,14 @@ export type Approach = {
   name: string;
   chart: string | null;
   faf: { msl: number; agl: number };
+  in_soup?: boolean;
 };
 
 export type Forecast = {
-  time: string;
+  /** Null when the airport has no weather in the chosen source. */
+  time: string | null;
   airport: { icao: string; name: string; distance: number; location?: { lat: number; lng: number } };
-  weather: { ceiling: number | null; lowest_cloud_base: number | null };
+  weather: { ceiling: number | null; lowest_cloud_base: number | null; unlimited?: boolean };
   approaches: Approach[];
 };
 
@@ -19,6 +21,7 @@ export type ForecastPeriod = {
   start: string;
   end: string;
   ceiling: number | null;
+  unlimited: boolean;
   lowestCloudBases: (number | null)[];
   approaches: Approach[];
 };
@@ -26,14 +29,16 @@ export type ForecastPeriod = {
 export type AirportGroup = {
   airport: Forecast['airport'];
   periods: ForecastPeriod[];
+  approaches: Approach[];
 };
 
 /** Group by visible row values and approach details; summarize cloud bases separately. */
 function resultKey(forecast: Forecast) {
   return JSON.stringify([
     forecast.weather.ceiling,
-    forecast.approaches.map(({ id, name, chart, faf }) =>
-      JSON.stringify([id, name, chart, faf.msl, faf.agl])).sort(),
+    Boolean(forecast.weather.unlimited),
+    forecast.approaches.map(({ id, name, chart, faf, in_soup }) =>
+      JSON.stringify([id, name, chart, faf.msl, faf.agl, in_soup])).sort(),
   ]);
 }
 
@@ -49,7 +54,8 @@ export function groupForecasts(forecasts: Forecast[], source: string): AirportGr
     airports.set(forecast.airport.icao, rows);
   });
 
-  return Array.from(airports.values()).map(rows => {
+  return Array.from(airports.values()).map(all => {
+    const rows = all.filter((row): row is Forecast & { time: string } => row.time != null);
     rows.sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
     const periods: ForecastPeriod[] = [];
     let previousKey: string | undefined;
@@ -69,13 +75,19 @@ export function groupForecasts(forecasts: Forecast[], source: string): AirportGr
           start: row.time,
           end: row.time,
           ceiling: row.weather.ceiling,
+          unlimited: Boolean(row.weather.unlimited),
           lowestCloudBases: [row.weather.lowest_cloud_base],
           approaches: [...row.approaches].sort((a, b) => a.name.localeCompare(b.name)),
         });
       }
       previousKey = key;
     });
-    return { airport: rows[0].airport, periods };
+    return {
+      airport: all[0].airport,
+      periods,
+      // Listed only for airports without weather; periods carry their own approaches.
+      approaches: rows.length ? [] : [...all[0].approaches].sort((a, b) => a.name.localeCompare(b.name)),
+    };
   }).sort((a, b) => a.airport.distance - b.airport.distance || a.airport.icao.localeCompare(b.airport.icao));
 }
 
@@ -183,7 +195,7 @@ export function timelineLayout(groups: AirportGroup[], source: string, nowMs: nu
     ticks,
     sun,
     now: nowMs >= start && nowMs <= end ? percent(nowMs) : null,
-    rows: groups.map(group => ({
+    rows: groups.filter(group => group.periods.length).map(group => ({
       airport: group.airport,
       bars: group.periods.map(period => {
         const left = percent(Date.parse(period.start));
@@ -201,4 +213,9 @@ export function formatTick(ms: number, local: boolean) {
   const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', timeZone }).format(date);
   if (!local) return `${midnight ? day + ' ' : ''}${String(date.getUTCHours()).padStart(2, '0')}Z`;
   return midnight ? day : new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).format(date);
+}
+
+export function formatCeiling(period: Pick<ForecastPeriod, 'ceiling' | 'unlimited'>) {
+  if (period.unlimited) return 'No ceiling';
+  return period.ceiling == null ? 'N/A' : `${period.ceiling.toLocaleString()} ft`;
 }

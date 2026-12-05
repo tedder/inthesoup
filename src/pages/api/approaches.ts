@@ -13,6 +13,7 @@ type Airport = {
 }
 
 type Approach = {
+  in_soup: boolean;
   id: string;
   name: string;
   faf: {
@@ -30,10 +31,11 @@ type Weather = {
   temperature: number | null;
   dewpoint: number | null;
   prob_ifr: number | null;
+  unlimited: boolean;
 }
 
 type Data = {
-  time: Date;
+  time: Date | null;
   airport: Airport;
   weather: Weather;
   approaches: Approach[];
@@ -107,6 +109,8 @@ export default async function handler(
   const endHour = Number(req.query.endHour) || 23;
   const forecast = (Array.isArray(req.query.forecast) ? req.query.forecast[0] : req.query.forecast) ?? 'nbh';
 
+  const showAll = req.query.all === '1';
+
   if (!airport || !radius) {
     res.status(400).json({ error: 'Missing required query parameters' });
     return;
@@ -124,7 +128,7 @@ export default async function handler(
 
   let rows;
   try {
-    rows = await queryApproaches({ airport, radius, minCeiling, startHour, endHour, forecast });
+    rows = await queryApproaches({ airport, radius, minCeiling, startHour, endHour, forecast, showAll });
   } catch (err) {
     if (err instanceof DataUnavailableError) {
       res.status(503).json({ error: err.message });
@@ -134,7 +138,7 @@ export default async function handler(
   }
 
   const response = rows.map(row => ({
-    time: new Date(row.Time),
+    time: row.Time == null ? null : new Date(row.Time),
     airport: {
       icao: row.Airport_Identifier,
       name: row.Airport_Name,
@@ -154,11 +158,13 @@ export default async function handler(
       temperature: row.TMP,
       dewpoint: row.DPT,
       prob_ifr: row.IFC,
+      unlimited: row.Unlimited,
     },
     approaches: row.Approach_Identifier.map((id: string, i: number) => ({
       id,
       name: row.Approach_Name[i] || approachIdToName(id),
       chart: row.PDF_Name[i] || null,
+      in_soup: row.In_Soup[i],
       faf: {
         msl: row.FAF_MSL[i],
         agl: row.FAF_AGL[i],

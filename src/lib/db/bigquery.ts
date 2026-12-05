@@ -3,6 +3,14 @@ import type { ApproachParams, ApproachRow, NearestAirport } from './types';
 
 const bigquery = new BigQuery({ projectId: 'inthesoup' });
 
+// A ceiling at or below the FAF: the approach is in the soup.
+const inSoup = '(wx.CIG != -88 AND (wx.CIG * 100) <= (Filtered_FAF_Airport.Altitude - apt.Airport_Elevation))';
+
+// No ceiling at all. NBM forecasts say -88; METAR and TAF leave it empty.
+const unlimited = (forecast: string) => forecast === 'metar' || forecast === 'taf'
+  ? '(wx.Location IS NOT NULL AND wx.CIG IS NULL)'
+  : '(wx.CIG = -88)';
+
 const baseQuery = `WITH
   NearAirport AS (
     SELECT
@@ -52,6 +60,8 @@ SELECT
   ARRAY_AGG(IFNULL(Filtered_FAF_Airport.PDF_Name, '') ORDER BY Filtered_FAF_Airport.SIDSTARApproach_Identifier ASC) AS PDF_Name,
   ARRAY_AGG(Filtered_FAF_Airport.Altitude ORDER BY Filtered_FAF_Airport.SIDSTARApproach_Identifier ASC) AS FAF_MSL,
   ARRAY_AGG(Filtered_FAF_Airport.Altitude - apt.Airport_Elevation ORDER BY Filtered_FAF_Airport.SIDSTARApproach_Identifier ASC) AS FAF_AGL,
+  ARRAY_AGG(IFNULL([IN_SOUP], FALSE) ORDER BY Filtered_FAF_Airport.SIDSTARApproach_Identifier ASC) AS In_Soup,
+  IFNULL(ANY_VALUE([UNLIMITED]), FALSE) AS Unlimited,
   ANY_VALUE(Filtered_FAF_Airport.Latitude) AS Latitude,
   ANY_VALUE(Filtered_FAF_Airport.Longitude) AS Longitude,
   ANY_VALUE(Filtered_FAF_Airport.Distance_NM) AS Distance_NM
@@ -61,7 +71,7 @@ INNER JOIN
   \`inthesoup.aeronautical.airport\` AS apt
 ON
   Filtered_FAF_Airport.Airport_Identifier = apt.Airport_ICAO_Identifier
-INNER JOIN
+LEFT JOIN
   (
     SELECT
       *[EXTRA_COLUMNS]
@@ -71,21 +81,31 @@ INNER JOIN
 ON
   Filtered_FAF_Airport.Airport_Identifier = wx.Location
 WHERE
-  wx.CIG != -88
-  AND (wx.CIG * 100) <= (Filtered_FAF_Airport.Altitude - apt.Airport_Elevation)
-  AND wx.CIG >= @minCeiling
-  AND (
-    (
-      @startHour <= @endHour AND
-      EXTRACT(HOUR FROM wx.Time) >= @startHour AND
-      EXTRACT(HOUR FROM wx.Time) <= @endHour
+  (
+    -- Show all: airports with no weather in this source at all.
+    @showAll AND @minCeiling = 0 AND wx.Location IS NULL
+  )
+  OR
+  (
+    wx.Location IS NOT NULL
+    AND (@showAll OR [IN_SOUP])
+    AND (
+      wx.CIG >= @minCeiling
+      OR (@showAll AND ([UNLIMITED] OR @minCeiling = 0))
     )
-    OR
-    (
-      @startHour > @endHour AND
+    AND (
       (
-        EXTRACT(HOUR FROM wx.Time) >= @startHour OR
+        @startHour <= @endHour AND
+        EXTRACT(HOUR FROM wx.Time) >= @startHour AND
         EXTRACT(HOUR FROM wx.Time) <= @endHour
+      )
+      OR
+      (
+        @startHour > @endHour AND
+        (
+          EXTRACT(HOUR FROM wx.Time) >= @startHour OR
+          EXTRACT(HOUR FROM wx.Time) <= @endHour
+        )
       )
     )
   )
@@ -106,11 +126,13 @@ export async function queryApproaches(params: ApproachParams): Promise<ApproachR
   const query = baseQuery
     .replace('[FORECAST_TYPE]', forecast)
     .replace('[EXTRA_COLUMNS]', extraColumns)
+    .replace(/\[IN_SOUP\]/g, inSoup)
+    .replace(/\[UNLIMITED\]/g, unlimited(forecast))
 
   const [rows] = await bigquery.query({ query, params: queryParams });
 
   // BigQuery returns TIMESTAMP as { value: string }; normalize to a string.
-  return rows.map((row: any) => ({ ...row, Time: row.Time.value }));
+  return rows.map((row: any) => ({ ...row, Time: row.Time?.value ?? null }));
 }
 
 const nearestQuery = `SELECT

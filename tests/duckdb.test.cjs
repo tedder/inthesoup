@@ -11,7 +11,7 @@ process.env.DATA_DIR = dir;
 const { queryApproaches } = require('../src/lib/db');
 const handler = require('../src/pages/api/approaches.ts').default;
 
-const base = { airport: 'KTGT', radius: 50, minCeiling: 0, startHour: 0, endHour: 23, forecast: 'nbh' };
+const base = { airport: 'KTGT', radius: 50, minCeiling: 0, startHour: 0, endHour: 23, forecast: 'nbh', showAll: false };
 const hoursOf = (rows, icao) => rows.filter((r) => r.Airport_Identifier === icao).map((r) => new Date(r.Time).getUTCHours());
 
 before(async () => {
@@ -69,7 +69,7 @@ test('rows are plain JSON-safe values', async () => {
   assert.ok(Array.isArray(row.Approach_Identifier));
 });
 
-test('CIG of -88 (unknown) is excluded', async () => {
+test('CIG of -88 (unlimited) is excluded', async () => {
   const rows = await queryApproaches(base);
   assert.ok(!hoursOf(rows, 'KNEAR').includes(12));
   assert.equal(hoursOf(rows, 'KNEAR').length, 23);
@@ -138,7 +138,7 @@ test('API handler maps rows to the response shape', async () => {
   assert.equal(near.time instanceof Date, true);
   assert.equal(near.airport.name, 'Near Field');
   assert.equal(near.weather.ceiling, 1000);
-  assert.deepEqual(near.approaches, [{ id: 'I10', name: 'ILS RWY 10', chart: null, faf: { msl: 1700, agl: 1500 } }]);
+  assert.deepEqual(near.approaches, [{ id: 'I10', name: 'ILS RWY 10', chart: null, in_soup: true, faf: { msl: 1700, agl: 1500 } }]);
   const tgt = body.find((r) => r.airport.icao === 'KTGT');
   assert.equal(tgt.approaches[0].name, 'RNAV (GPS) RWY 10');
   assert.equal(tgt.approaches[0].chart, 'tgt.pdf');
@@ -152,6 +152,60 @@ test('API handler validates parameters', async () => {
   const unknown = await call({ airport: 'KNOPE', radius: '50' });
   assert.equal(unknown.status, 200);
   assert.deepEqual(unknown.body, []);
+});
+
+test('showAll includes good weather and flags which approaches are in the soup', async () => {
+  const rows = await queryApproaches({ ...base, showAll: true });
+  assert.deepEqual([...new Set(rows.map((r) => r.Airport_Identifier))], ['KTGT', 'KLOW', 'KNEAR']);
+  assert.equal(hoursOf(rows, 'KTGT').length, 24);
+  assert.equal(hoursOf(rows, 'KNEAR').length, 24);
+  const at = (h) => rows.find((r) => r.Airport_Identifier === 'KNEAR' && new Date(r.Time).getUTCHours() === h);
+  assert.deepEqual(at(3).Approach_Identifier, ['I10', 'R28']);
+  assert.deepEqual(at(3).In_Soup, [true, false]);
+  assert.equal(at(3).Unlimited, false);
+  assert.deepEqual(at(12).In_Soup, [false, false]);
+  assert.equal(at(12).Unlimited, true);
+});
+
+test('showAll keeps the ceiling minimum and hour window; unlimited passes the minimum', async () => {
+  const rows = await queryApproaches({ ...base, showAll: true, minCeiling: 20 });
+  assert.equal(hoursOf(rows, 'KTGT').length, 23); // all but the 400 ft hour
+  assert.deepEqual(hoursOf(rows, 'KNEAR'), [12]);
+  const hours = await queryApproaches({ ...base, showAll: true, startHour: 3, endHour: 4 });
+  assert.deepEqual(hoursOf(hours, 'KNEAR'), [3, 4]);
+});
+
+test('showAll lists an airport without weather once, unless a ceiling minimum is set', async () => {
+  const wide = { ...base, showAll: true, radius: 200 };
+  const all = await queryApproaches(wide);
+  assert.ok(!all.some((r) => r.Airport_Identifier === 'KNOAP')); // no approaches
+  const none = all.filter((r) => r.Airport_Identifier === 'KMUTE');
+  assert.equal(none.length, 1);
+  assert.equal(none[0].Time, null);
+  assert.equal(none[0].CIG, null);
+  assert.equal(none[0].Unlimited, false);
+  assert.deepEqual(none[0].In_Soup, [false]);
+  for (const params of [{ ...wide, minCeiling: 5 }, { ...wide, showAll: false }]) {
+    assert.ok(!(await queryApproaches(params)).some((r) => r.Airport_Identifier === 'KMUTE'));
+  }
+  const { body } = await call({ airport: 'KTGT', radius: '200', forecast: 'metar', all: '1' });
+  assert.equal(body.find((r) => r.airport.icao === 'KMUTE').time, null);
+});
+
+test('showAll treats an empty METAR or TAF ceiling as unlimited', async () => {
+  const { DuckDBInstance } = require('@duckdb/node-api');
+  const c = await (await DuckDBInstance.create(':memory:')).connect();
+  for (const forecast of ['metar', 'taf']) {
+    const file = `${dir}/weather.${forecast}.parquet`;
+    fs.copyFileSync(file, `${file}.bak`);
+    await c.run(`COPY (SELECT * REPLACE (CASE WHEN CIG = -88 THEN NULL ELSE CIG END AS CIG) FROM read_parquet('${file}.bak'))
+      TO '${file}' (FORMAT parquet)`);
+    const rows = await queryApproaches({ ...base, forecast, showAll: true, minCeiling: 20 });
+    assert.deepEqual(hoursOf(rows, 'KNEAR'), [12], forecast);
+    assert.equal(rows.find((r) => r.Airport_Identifier === 'KNEAR').Unlimited, true);
+    assert.ok(!hoursOf(await queryApproaches({ ...base, forecast }), 'KNEAR').includes(12));
+    fs.renameSync(`${file}.bak`, file);
+  }
 });
 
 test('replacing a Parquet file is picked up by the next query', async () => {
