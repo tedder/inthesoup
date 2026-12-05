@@ -17,7 +17,7 @@ export default function Timeline({ groups, source, localTime, showAll }: { group
     <nav id="timeline" aria-label="Approach timeline" className="card mb-6 p-4 sm:p-6 scroll-mt-8">
       <div className="flex items-baseline justify-between gap-4 mb-3">
         <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Approach timeline</h2>
-        <p className="text-xs text-slate-500 dark:text-slate-400">{showAll ? 'Bars are all weather, colored by ceiling' : 'Bar color is the ceiling'}; lighter background is daytime. Select an airport to jump to it.</p>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{showAll && 'Empty means not in the soup. '}Bar color is the ceiling; lighter background is daytime. Select an airport to jump to it.</p>
       </div>
       <div className="flex text-xs text-slate-500 dark:text-slate-400">
         <div className="w-24 sm:w-32 shrink-0" />

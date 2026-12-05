@@ -131,6 +131,11 @@ export function formatCloudBases(values: (number | null)[]) {
   return `LCB: ${min === max ? min.toLocaleString() : `${min.toLocaleString()}–${max.toLocaleString()}`} ft${known.length < values.length ? ' (some times unavailable)' : ''}`;
 }
 
+/** True when the ceiling is at or below the FAF of at least one approach. */
+export function inTheSoup(period: ForecastPeriod) {
+  return period.approaches.some(approach => approach.in_soup !== false);
+}
+
 export type TimelineBar = { left: number; width: number; period: ForecastPeriod };
 export type TimelineRow = { airport: AirportGroup['airport']; bars: TimelineBar[] };
 export type TimelineLayout = {
@@ -197,7 +202,8 @@ export function timelineLayout(groups: AirportGroup[], source: string, nowMs: nu
     now: nowMs >= start && nowMs <= end ? percent(nowMs) : null,
     rows: groups.filter(group => group.periods.length).map(group => ({
       airport: group.airport,
-      bars: group.periods.map(period => {
+      // With "show all airports", good weather leaves the row empty.
+      bars: group.periods.filter(inTheSoup).map(period => {
         const left = percent(Date.parse(period.start));
         return { left, width: percent(Date.parse(period.end) + duration) - left, period };
       }),
